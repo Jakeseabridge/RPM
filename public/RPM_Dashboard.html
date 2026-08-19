@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Standalone Rhino Project Management dashboard export">
+  <title>Rhino Project Management (RPM)</title>
+  <style>
+    :root {
+      --orange: #f4892f;
+      --orange-dark: #d86816;
+      --orange-soft: #fff2e7;
+      --ink: #242426;
+      --charcoal: #363638;
+      --muted: #76767a;
+      --line: #e5e3df;
+      --canvas: #f5f4f2;
+      --white: #fff;
+      --green: #397557;
+      --green-soft: #edf7f1;
+      --red: #b4473b;
+      --red-soft: #fff0ee;
+      --shadow: 0 12px 36px rgba(37, 34, 30, .08);
+      --sidebar: 238px;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      min-width: 320px;
+      color: var(--ink);
+      background: var(--canvas);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 3px solid rgba(244, 137, 47, .3);
+      outline-offset: 2px;
+    }
+
+    .app { min-height: 100vh; display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr); }
+    .sidebar {
+      position: fixed;
+      inset: 0 auto 0 0;
+      z-index: 20;
+      width: var(--sidebar);
+      display: flex;
+      flex-direction: column;
+      padding: 21px 14px 16px;
+      color: #efefef;
+      background: #2f2f31;
+      border-right: 1px solid #444447;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; padding: 3px 8px 19px; border-bottom: 1px solid #474749; }
+    .mark {
+      position: relative;
+      width: 46px;
+      height: 46px;
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      border-radius: 13px;
+      color: #fff;
+      background: linear-gradient(145deg, #f89c51, #e66e19);
+      box-shadow: inset 0 0 0 1px #ffffff40, 0 7px 18px #0004;
+      font-size: 15px;
+      font-weight: 950;
+      letter-spacing: -.05em;
+    }
+    .mark::after { content: ""; position: absolute; width: 42px; height: 9px; right: -14px; bottom: 7px; background: #fff4; transform: rotate(-36deg); }
+    .brand strong { display: block; font-size: 15px; letter-spacing: .01em; }
+    .brand small { color: #aeadb1; font-size: 11px; font-weight: 700; letter-spacing: .1em; }
+    .version { margin: 17px 10px 8px; color: #8f8f93; font-size: 10px; font-weight: 850; letter-spacing: .16em; text-transform: uppercase; }
+    .sidebar nav { display: grid; gap: 4px; }
+    .nav-item {
+      width: 100%;
+      min-height: 43px;
+      display: grid;
+      grid-template-columns: 29px 1fr;
+      align-items: center;
+      gap: 7px;
+      border: 0;
+      border-radius: 9px;
+      padding: 0 10px;
+      color: #c8c8cb;
+      background: transparent;
+      text-align: left;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .nav-item span { color: #aaa9ad; font-size: 17px; text-align: center; }
+    .nav-item:hover { color: #fff; background: #3b3b3e; }
+    .nav-item.active { color: #fff; background: #464648; box-shadow: inset 3px 0 var(--orange); }
+    .nav-item.active span { color: var(--orange); }
+    .sidebar-bottom { margin-top: auto; padding-top: 12px; border-top: 1px solid #474749; }
+    .profile { display: grid; grid-template-columns: 36px 1fr auto; gap: 9px; align-items: center; margin-top: 7px; padding: 10px 8px; border-radius: 10px; background: #29292b; }
+    .avatar { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: #fff; background: var(--orange); font-size: 11px; font-weight: 900; }
+    .profile strong { display: block; font-size: 12px; }
+    .profile small { color: #98989c; font-size: 10px; }
+    .profile b { color: #8d8d91; }
+
+    .main { grid-column: 2; min-width: 0; }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 15;
+      min-height: 72px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      padding: 11px clamp(18px, 3vw, 42px);
+      border-bottom: 1px solid var(--line);
+      background: rgba(255,255,255,.94);
+      backdrop-filter: blur(12px);
+    }
+    .topbar-title { display: flex; align-items: center; gap: 12px; }
+    .topbar .mark { width: 38px; height: 38px; border-radius: 10px; font-size: 12px; box-shadow: inset 0 0 0 1px #ffffff55; }
+    .topbar-title strong { display: block; font-size: 14px; }
+    .topbar-title span { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
+    .top-actions { display: flex; align-items: center; gap: 9px; }
+    .icon-button, .ai-button {
+      min-height: 40px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #fff;
+      color: #555559;
+    }
+    .icon-button { width: 40px; }
+    .ai-button { gap: 7px; padding: 0 13px; border-color: #efb07e; color: var(--orange-dark); background: #fff8f2; font-weight: 850; font-size: 12px; }
+    .ai-button i { width: 23px; height: 23px; display: grid; place-items: center; border-radius: 7px; color: #fff; background: var(--orange); font-style: normal; font-size: 10px; }
+
+    .content { width: min(1560px, 100%); margin: 0 auto; padding: 34px clamp(18px, 3vw, 42px) 64px; }
+    .demo-banner { display: flex; align-items: center; justify-content: center; gap: 7px; margin: -11px 0 23px; color: #856042; font-size: 11px; }
+    .demo-banner span { width: 7px; height: 7px; border-radius: 50%; background: var(--orange); }
+    .page-title { display: flex; justify-content: space-between; align-items: end; gap: 22px; margin-bottom: 26px; }
+    .eyebrow { color: var(--orange-dark); font-size: 10px; font-weight: 950; letter-spacing: .15em; text-transform: uppercase; }
+    h1 { margin: 6px 0 7px; font-size: clamp(29px, 3.2vw, 43px); line-height: 1.05; letter-spacing: -.035em; }
+    .page-title p { max-width: 720px; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
+    .primary, .secondary, .text-button {
+      min-height: 42px;
+      border-radius: 9px;
+      padding: 0 16px;
+      font-weight: 850;
+      font-size: 12px;
+    }
+    .primary { border: 1px solid var(--orange); color: #fff; background: var(--orange); box-shadow: 0 7px 15px rgba(223,111,25,.18); }
+    .primary:hover { background: var(--orange-dark); border-color: var(--orange-dark); }
+    .secondary { border: 1px solid #d9d6d1; color: #555155; background: #fff; }
+    .secondary:hover { border-color: var(--orange); color: var(--orange-dark); }
+    .text-button { min-height: auto; padding: 4px; border: 0; color: var(--orange-dark); background: transparent; }
+
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; margin-bottom: 17px; }
+    .metric, .panel { border: 1px solid var(--line); background: var(--white); box-shadow: var(--shadow); }
+    .metric { min-height: 140px; padding: 19px 20px; border-radius: 13px; }
+    .metric-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #77777b; font-size: 11px; font-weight: 850; letter-spacing: .04em; text-transform: uppercase; }
+    .metric-head i { width: 27px; height: 27px; display: grid; place-items: center; border-radius: 8px; background: #f3f2ef; color: #929196; font-style: normal; }
+    .metric strong { display: block; margin: 15px 0 7px; font-size: clamp(26px, 2.4vw, 36px); letter-spacing: -.04em; }
+    .metric small { color: #88878b; font-size: 11px; }
+    .metric.attention { border-color: #f2cfb2; background: linear-gradient(145deg, #fff, #fff8f2); }
+    .metric.attention strong, .metric.attention .metric-head i { color: var(--orange-dark); }
+
+    .main-grid { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(280px, .75fr); gap: 17px; align-items: start; }
+    .panel { border-radius: 14px; padding: 21px; }
+    .panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 17px; }
+    .panel h2 { margin: 3px 0 5px; font-size: 19px; letter-spacing: -.018em; }
+    .panel p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .count { min-width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; color: var(--orange-dark); background: var(--orange-soft); font-size: 11px; font-weight: 900; }
+
+    .toolbar { display: grid; grid-template-columns: 1fr auto auto; gap: 9px; margin-bottom: 15px; }
+    .search, select { width: 100%; min-height: 40px; border: 1px solid #ddd9d3; border-radius: 8px; padding: 0 12px; color: #4e4e51; background: #faf9f7; }
+    .segmented { display: inline-grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 9px; background: #efede9; }
+    .segmented button { min-width: 91px; border: 0; border-radius: 7px; padding: 0 10px; color: #777378; background: transparent; font-size: 11px; font-weight: 800; }
+    .segmented button.active { color: #39383b; background: #fff; box-shadow: 0 2px 7px #0001; }
+    .table-wrap { overflow-x: auto; border: 1px solid #e9e6e2; border-radius: 10px; }
+    table { width: 100%; min-width: 790px; border-collapse: collapse; }
+    th { padding: 11px 12px; color: #878489; background: #f7f6f4; font-size: 9px; font-weight: 950; letter-spacing: .08em; text-align: left; text-transform: uppercase; }
+    td { padding: 13px 12px; border-top: 1px solid #eeece8; color: #5b595d; font-size: 11px; vertical-align: middle; }
+    tbody tr { transition: background .15s ease; }
+    tbody tr:hover { background: #fffbf7; }
+    .project-button { padding: 0; border: 0; color: var(--ink); background: none; text-align: left; font-weight: 850; }
+    .project-button:hover { color: var(--orange-dark); }
+    .job-number { display: block; margin-top: 3px; color: #969398; font-size: 9px; font-weight: 700; }
+    .money { color: #343337; font-weight: 850; }
+    .progress { min-width: 96px; display: grid; grid-template-columns: 1fr 30px; align-items: center; gap: 7px; }
+    .progress-track { height: 6px; overflow: hidden; border-radius: 99px; background: #e9e7e3; }
+    .progress-fill { display: block; height: 100%; border-radius: inherit; background: var(--orange); }
+    .status { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; padding: 5px 8px; border-radius: 999px; color: var(--green); background: var(--green-soft); font-size: 9px; font-weight: 850; }
+    .status::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+    .status.attention { color: var(--red); background: var(--red-soft); }
+    .empty { padding: 30px; color: var(--muted); text-align: center; }
+
+    .attention-list, .activity-list { list-style: none; margin: 0; padding: 0; }
+    .attention-list li { display: grid; grid-template-columns: 35px 1fr auto; align-items: center; gap: 10px; padding: 14px 0; border-top: 1px solid #eceae6; }
+    .attention-list li:first-child { border-top: 0; }
+    .attention-icon { width: 33px; height: 33px; display: grid; place-items: center; border-radius: 9px; color: var(--orange-dark); background: var(--orange-soft); font-size: 12px; font-weight: 950; }
+    .attention-icon.muted { color: #777; background: #f1f0ed; }
+    .attention-list strong { display: block; font-size: 11px; }
+    .attention-list small { display: block; margin-top: 4px; color: #89868a; font-size: 9px; line-height: 1.35; }
+    .attention-list button { border: 0; padding: 5px; color: var(--orange-dark); background: transparent; font-size: 10px; font-weight: 900; }
+
+    .activity-panel { grid-column: 1 / -1; }
+    .activity-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; }
+    .activity-list li { display: grid; grid-template-columns: 36px 1fr; gap: 10px; padding: 14px; border: 1px solid #ebe8e4; border-radius: 10px; background: #faf9f7; }
+    .activity-badge { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; color: var(--orange-dark); background: var(--orange-soft); font-size: 10px; font-weight: 900; }
+    .activity-list strong { display: block; font-size: 11px; }
+    .activity-list p { margin: 4px 0 7px; font-size: 10px; }
+    .activity-list time { color: #9a979b; font-size: 9px; }
+
+    .modal-backdrop, .ai-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 22px;
+      background: rgba(28,28,30,.42);
+      backdrop-filter: blur(3px);
+    }
+    .modal-backdrop.open, .ai-backdrop.open { display: flex; }
+    .modal { width: min(680px, 100%); max-height: calc(100vh - 40px); overflow: auto; border-radius: 16px; background: #fff; box-shadow: 0 30px 90px #0005; }
+    .modal header { display: flex; justify-content: space-between; gap: 16px; padding: 23px 24px 17px; border-bottom: 1px solid var(--line); }
+    .modal header h2 { margin: 4px 0 0; font-size: 22px; }
+    .close { width: 36px; height: 36px; border: 0; border-radius: 50%; color: #6c696e; background: #f2f0ed; font-size: 20px; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 22px 24px; }
+    label { display: grid; gap: 6px; color: #77747a; font-size: 9px; font-weight: 900; letter-spacing: .07em; text-transform: uppercase; }
+    label.wide { grid-column: 1 / -1; }
+    label input, label select { min-height: 42px; border: 1px solid #dad7d2; border-radius: 8px; padding: 0 11px; color: var(--ink); background: #fff; font-weight: 600; letter-spacing: normal; text-transform: none; }
+    .modal footer { display: flex; justify-content: flex-end; gap: 9px; padding: 16px 24px 22px; }
+    .detail-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 11px; padding: 22px 24px; }
+    .detail-grid div { padding: 13px; border-radius: 9px; background: #f7f5f2; }
+    .detail-grid small { display: block; margin-bottom: 6px; color: #8c898d; font-size: 9px; font-weight: 900; letter-spacing: .07em; text-transform: uppercase; }
+    .detail-grid strong { font-size: 12px; }
+
+    .ai-backdrop { justify-content: flex-end; align-items: stretch; padding: 20px; }
+    .ai-panel { width: min(520px, 100%); display: flex; flex-direction: column; overflow: hidden; border-radius: 16px; background: #f7f5f2; box-shadow: 0 30px 90px #0005; }
+    .ai-header { display: grid; grid-template-columns: 43px 1fr 36px; gap: 11px; align-items: center; padding: 17px; color: #fff; background: var(--charcoal); }
+    .ai-header .mark { width: 43px; height: 43px; border-radius: 11px; box-shadow: none; }
+    .ai-header span { color: var(--orange); font-size: 9px; font-weight: 950; letter-spacing: .12em; }
+    .ai-header h2 { margin: 2px 0; font-size: 18px; }
+    .ai-header p { margin: 0; color: #bdbdc0; font-size: 10px; }
+    .conversation { flex: 1; overflow: auto; padding: 21px 18px; }
+    .message { max-width: 88%; margin-bottom: 13px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 4px 12px 12px 12px; background: #fff; color: #555257; font-size: 12px; line-height: 1.55; }
+    .message.user { margin-left: auto; border-color: var(--orange); border-radius: 12px 4px 12px 12px; color: #fff; background: var(--orange); }
+    .ai-form { display: grid; grid-template-columns: 1fr 42px; gap: 8px; padding: 13px; border-top: 1px solid var(--line); background: #fff; }
+    .ai-form input { min-width: 0; min-height: 42px; border: 1px solid #d9d5d0; border-radius: 9px; padding: 0 12px; }
+    .ai-form button { border: 0; border-radius: 9px; color: #fff; background: var(--orange); font-weight: 950; }
+
+    .toast { position: fixed; right: 23px; bottom: 22px; z-index: 150; max-width: min(420px, calc(100vw - 40px)); padding: 13px 16px; border-radius: 10px; color: #fff; background: #333335; box-shadow: 0 15px 35px #0004; font-size: 12px; font-weight: 700; transform: translateY(24px); opacity: 0; pointer-events: none; transition: .2s ease; }
+    .toast.show { transform: translateY(0); opacity: 1; }
+
+    @media (max-width: 1100px) {
+      :root { --sidebar: 78px; }
+      .brand { justify-content: center; padding-inline: 0; }
+      .brand-copy, .version, .nav-item:not(.active)::after, .profile > span, .profile > b { display: none; }
+      .nav-item { grid-template-columns: 1fr; padding: 0; }
+      .nav-item span { font-size: 19px; }
+      .profile { grid-template-columns: 1fr; justify-items: center; padding-inline: 0; }
+      .metrics { grid-template-columns: 1fr 1fr; }
+      .main-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 700px) {
+      :root { --sidebar: 0px; }
+      .app { display: block; }
+      .sidebar { display: none; }
+      .main { grid-column: 1; }
+      .topbar { padding: 10px 14px; }
+      .topbar-title span, .top-actions .icon-button { display: none; }
+      .content { padding: 25px 13px 42px; }
+      .demo-banner { justify-content: flex-start; }
+      .page-title { align-items: flex-start; flex-direction: column; }
+      .metrics { grid-template-columns: 1fr 1fr; gap: 9px; }
+      .metric { min-height: 126px; padding: 15px; }
+      .metric strong { font-size: 24px; }
+      .panel { padding: 16px; }
+      .toolbar { grid-template-columns: 1fr; }
+      .segmented { min-height: 40px; }
+      .activity-list { grid-template-columns: 1fr; }
+      .form-grid, .detail-grid { grid-template-columns: 1fr; }
+      label.wide { grid-column: auto; }
+      .ai-backdrop { padding: 8px; }
+    }
+    @media (max-width: 450px) {
+      .metrics { grid-template-columns: 1fr; }
+      .topbar-title strong { font-size: 12px; }
+      .ai-button { padding: 0 9px; }
+    }
+    @media print {
+      .sidebar, .topbar, .demo-banner, .page-title .primary, .toolbar, .attention-list button { display: none !important; }
+      .app { display: block; }
+      .main { grid-column: 1; }
+      .content { padding: 0; }
+      .metric, .panel { box-shadow: none; break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="brand">
+        <span class="mark" aria-hidden="true">RR</span>
+        <span class="brand-copy"><strong>Rhino Restores</strong><small>PROJECT MANAGEMENT</small></span>
+      </div>
+      <div class="version">RPM · Standalone</div>
+      <nav>
+        <button class="nav-item active" data-nav="Company dashboard"><span>▦</span>Company dashboard</button>
+        <button class="nav-item" data-nav="My Projects"><span>◆</span>My Projects</button>
+        <button class="nav-item" data-nav="Statistics & reports"><span>◫</span>Statistics & reports</button>
+        <button class="nav-item" data-nav="AR · Aging Revenue"><span>$</span>AR · Aging Revenue</button>
+        <button class="nav-item" data-nav="Add project"><span>＋</span>Add project</button>
+        <button class="nav-item" data-nav="Today"><span>⌁</span>Today</button>
+        <button class="nav-item" data-nav="3-week look-ahead"><span>▤</span>3-week look-ahead</button>
+        <button class="nav-item" data-nav="Mitigation"><span>◧</span>Mitigation</button>
+        <button class="nav-item" data-nav="Daily report"><span>✎</span>Daily report</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <button class="nav-item" data-nav="Help & support"><span>?</span>Help & support</button>
+        <div class="profile">
+          <span class="avatar">AD</span>
+          <span><strong>Admin User</strong><small>Administrator</small></span>
+          <b>⋮</b>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar-title">
+          <span class="mark" aria-hidden="true">RR</span>
+          <div><strong>Rhino Project Management</strong><span>Company operations</span></div>
+        </div>
+        <div class="top-actions">
+          <button class="ai-button" id="openAI"><i>AI</i> Rhino AI</button>
+          <button class="icon-button" id="focusSearch" aria-label="Search projects">⌕</button>
+          <button class="icon-button" id="notify" aria-label="Notifications">♢</button>
+          <span class="avatar">AD</span>
+        </div>
+      </header>
+
+      <main class="content">
+        <div class="demo-banner"><span></span>Standalone HTML export · anonymized demonstration data · no live database connection</div>
+        <section class="page-title">
+          <div>
+            <div class="eyebrow">Company dashboard</div>
+            <h1>Good morning.</h1>
+            <p>Review every current job by project manager or superintendent, then open a project workspace for the details that need attention.</p>
+          </div>
+          <button class="primary" id="addProject">Add project &nbsp;＋</button>
+        </section>
+
+        <section class="metrics" aria-label="Company metrics">
+          <article class="metric">
+            <div class="metric-head">Active projects <i>↗</i></div>
+            <strong id="activeCount">0</strong>
+            <small id="preconstructionCount">0 pre-construction</small>
+          </article>
+          <article class="metric">
+            <div class="metric-head">Contract value <i>$</i></div>
+            <strong id="contractValue">$0</strong>
+            <small>Imported Xactimate value</small>
+          </article>
+          <article class="metric attention">
+            <div class="metric-head">Open actions <i>!</i></div>
+            <strong id="openActions">0</strong>
+            <small id="attentionMeta">0 need attention</small>
+          </article>
+          <article class="metric">
+            <div class="metric-head">Field reports <i>✓</i></div>
+            <strong>3 / 5</strong>
+            <small>Due this week</small>
+          </article>
+        </section>
+
+        <section class="main-grid">
+          <article class="panel">
+            <div class="panel-head">
+              <div><div class="eyebrow">Project directory</div><h2><span id="projectCount">0</span> current projects</h2><p>Search the complete directory or organize it by ownership.</p></div>
+              <button class="secondary" id="uploadDemo">Upload Current Jobs Excel</button>
+            </div>
+            <div class="toolbar">
+              <input class="search" id="search" type="search" placeholder="Search job, manager, location, or update" aria-label="Search current projects">
+              <div class="segmented" aria-label="Group projects">
+                <button class="active" data-group="manager">Managers</button>
+                <button data-group="superintendent">Supers</button>
+              </div>
+              <select id="statusFilter" aria-label="Filter project status">
+                <option value="all">All statuses</option>
+                <option value="attention">Needs attention</option>
+                <option value="healthy">On track</option>
+              </select>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Client / job</th><th id="ownerHeading">Project manager</th><th>Valuation</th><th>Progress</th><th>Status</th><th>Current update</th></tr></thead>
+                <tbody id="projectRows"></tbody>
+              </table>
+              <div class="empty" id="emptyState" hidden>No projects match the selected filters.</div>
+            </div>
+          </article>
+
+          <article class="panel">
+            <div class="panel-head"><div><div class="eyebrow">Action center</div><h2>Needs attention</h2><p>Items that may affect schedule or cost.</p></div><span class="count" id="attentionCount">0</span></div>
+            <ul class="attention-list" id="attentionList"></ul>
+          </article>
+
+          <article class="panel activity-panel">
+            <div class="panel-head"><div><div class="eyebrow">Audit trail</div><h2>Recent activity</h2><p>A compact record of project changes.</p></div><button class="text-button" id="viewActivity">View all activity</button></div>
+            <ul class="activity-list">
+              <li><span class="activity-badge">EX</span><div><strong>Estimate imported</strong><p>42 Xactimate line items reconciled to the project scope.</p><time>Today · 9:42 AM</time></div></li>
+              <li><span class="activity-badge">DR</span><div><strong>Daily report submitted</strong><p>Crew, weather, deliveries, and safety status recorded.</p><time>Today · 8:18 AM</time></div></li>
+              <li><span class="activity-badge">CO</span><div><strong>Change order reviewed</strong><p>Budget and production schedule updated.</p><time>Yesterday · 4:06 PM</time></div></li>
+            </ul>
+          </article>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="projectModal" role="dialog" aria-modal="true" aria-labelledby="projectModalTitle">
+    <form class="modal" id="projectForm">
+      <header><div><div class="eyebrow">Standalone demo</div><h2 id="projectModalTitle">Add project</h2></div><button class="close" type="button" data-close="projectModal" aria-label="Close">×</button></header>
+      <div class="form-grid">
+        <label>Job number<input name="jobNumber" required placeholder="JOB-0000"></label>
+        <label>Client / job name<input name="name" required placeholder="[INSURED NAME] Residence"></label>
+        <label>Project manager<select name="manager"><option>Freddie Solari</option><option>David Mensonides</option><option>Jacob Seabridge</option><option>Alice DeBerry</option><option>Tina Jones</option></select></label>
+        <label>Superintendent<select name="superintendent"><option>Sergio Olivas</option><option>Edgar Vasquez</option><option>Jose Castro</option><option>Joe Aguilera</option><option value="Unassigned">Unassigned</option></select></label>
+        <label>Valuation<input name="valuation" type="number" min="0" step="100" required placeholder="50000"></label>
+        <label>Progress %<input name="progress" type="number" min="0" max="100" value="0"></label>
+        <label>Location<input name="location" placeholder="City"></label>
+        <label>Status<select name="status"><option>Pre-construction</option><option>In Production</option><option>On Hold</option><option>Closeout</option></select></label>
+        <label class="wide">Current update<input name="update" placeholder="Enter the next important action"></label>
+      </div>
+      <footer><button class="secondary" type="button" data-close="projectModal">Cancel</button><button class="primary" type="submit">Add to dashboard</button></footer>
+    </form>
+  </div>
+
+  <div class="modal-backdrop" id="detailModal" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <article class="modal">
+      <header><div><div class="eyebrow" id="detailJob">Project</div><h2 id="detailTitle">Project details</h2></div><button class="close" type="button" data-close="detailModal" aria-label="Close">×</button></header>
+      <div class="detail-grid" id="detailGrid"></div>
+      <footer><button class="secondary" type="button" data-close="detailModal">Close</button><button class="primary" type="button" id="openWorkspace">Open project workspace</button></footer>
+    </article>
+  </div>
+
+  <div class="ai-backdrop" id="aiPanel" role="dialog" aria-modal="true" aria-label="Rhino AI">
+    <section class="ai-panel">
+      <header class="ai-header"><span class="mark">RR</span><div><span>RHINO AI</span><h2>Ask Hank</h2><p>Standalone demonstration assistant</p></div><button class="close" type="button" data-close="aiPanel" aria-label="Close">×</button></header>
+      <div class="conversation" id="conversation"><div class="message">I can summarize the anonymized projects shown in this HTML export. Try asking “Which projects need attention?” or “What is the total contract value?”</div></div>
+      <form class="ai-form" id="aiForm"><input id="aiQuestion" aria-label="Ask Rhino AI" placeholder="Ask about this dashboard…"><button aria-label="Send">↑</button></form>
+    </section>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const projects = [
+      {id: 1, jobNumber: "JOB-1048", name: "[INSURED NAME] Residence", manager: "Freddie Solari", superintendent: "Sergio Olivas", valuation: 184250, progress: 68, status: "In Production", location: "Modesto", update: "Cabinet installation starts Thursday", attention: false},
+      {id: 2, jobNumber: "JOB-1051", name: "[INSURED NAME] Residence", manager: "David Mensonides", superintendent: "Unassigned", valuation: 92500, progress: 12, status: "Pre-construction", location: "Turlock", update: "Assign superintendent before kickoff", attention: true},
+      {id: 3, jobNumber: "JOB-1056", name: "[INSURED NAME] Residence", manager: "Jacob Seabridge", superintendent: "Edgar Vasquez", valuation: 247800, progress: 43, status: "In Production", location: "Oakdale", update: "Flooring selection still required", attention: true},
+      {id: 4, jobNumber: "JOB-1060", name: "[INSURED NAME] Residence", manager: "Alice DeBerry", superintendent: "Jose Castro", valuation: 68300, progress: 91, status: "Closeout", location: "Ripon", update: "Final walkthrough scheduled", attention: false},
+      {id: 5, jobNumber: "JOB-1064", name: "[INSURED NAME] Residence", manager: "Tina Jones", superintendent: "Joe Aguilera", valuation: 131450, progress: 26, status: "On Hold", location: "Manteca", update: "Supplement approval pending", attention: true},
+      {id: 6, jobNumber: "JOB-1067", name: "[INSURED NAME] Residence", manager: "Freddie Solari", superintendent: "Sergio Olivas", valuation: 159900, progress: 54, status: "In Production", location: "Tracy", update: "Drywall inspection passed", attention: false}
+    ];
+
+    let groupMode = "manager";
+    const $ = (selector) => document.querySelector(selector);
+    const money = (value) => new Intl.NumberFormat("en-US", {style: "currency", currency: "USD", maximumFractionDigits: 0}).format(value);
+    const escapeText = (value) => String(value).replace(/[&<>"']/g, character => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"})[character]);
+    let toastTimer;
+
+    function showToast(message) {
+      const toast = $("#toast");
+      toast.textContent = message;
+      toast.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove("show"), 2800);
+    }
+
+    function openModal(id) {
+      const element = document.getElementById(id);
+      element.classList.add("open");
+      const focusable = element.querySelector("input, button, select");
+      if (focusable) setTimeout(() => focusable.focus(), 30);
+    }
+
+    function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+
+    function filteredProjects() {
+      const term = $("#search").value.trim().toLowerCase();
+      const status = $("#statusFilter").value;
+      return projects.filter(project => {
+        const matchesText = !term || [project.name, project.jobNumber, project.manager, project.superintendent, project.location, project.update, project.status].some(value => value.toLowerCase().includes(term));
+        const matchesStatus = status === "all" || (status === "attention" ? project.attention : !project.attention);
+        return matchesText && matchesStatus;
+      }).sort((a, b) => {
+        const first = groupMode === "manager" ? a.manager : a.superintendent;
+        const second = groupMode === "manager" ? b.manager : b.superintendent;
+        return first.localeCompare(second) || a.name.localeCompare(b.name);
+      });
+    }
+
+    function renderMetrics() {
+      const preconstruction = projects.filter(project => project.status === "Pre-construction").length;
+      const attention = projects.filter(project => project.attention).length;
+      $("#activeCount").textContent = projects.length;
+      $("#projectCount").textContent = projects.length;
+      $("#preconstructionCount").textContent = `${preconstruction} pre-construction`;
+      $("#contractValue").textContent = money(projects.reduce((sum, project) => sum + project.valuation, 0));
+      $("#openActions").textContent = attention + 5;
+      $("#attentionMeta").textContent = `${attention} need attention`;
+      $("#attentionCount").textContent = attention;
+    }
+
+    function renderProjects() {
+      const rows = filteredProjects();
+      $("#ownerHeading").textContent = groupMode === "manager" ? "Project manager" : "Superintendent";
+      $("#projectRows").innerHTML = rows.map(project => `
+        <tr>
+          <td><button class="project-button" data-project="${project.id}">${escapeText(project.name)}</button><span class="job-number">${escapeText(project.jobNumber)} · ${escapeText(project.location)}</span></td>
+          <td>${escapeText(groupMode === "manager" ? project.manager : project.superintendent)}</td>
+          <td class="money">${money(project.valuation)}</td>
+          <td><div class="progress"><span class="progress-track"><span class="progress-fill" style="width:${project.progress}%"></span></span><b>${project.progress}%</b></div></td>
+          <td><span class="status ${project.attention ? "attention" : ""}">${project.attention ? "Attention" : "On track"}</span></td>
+          <td>${escapeText(project.update)}</td>
+        </tr>`).join("");
+      $("#emptyState").hidden = rows.length > 0;
+      document.querySelectorAll("[data-project]").forEach(button => button.addEventListener("click", () => showProject(Number(button.dataset.project))));
+    }
+
+    function renderAttention() {
+      const attention = projects.filter(project => project.attention);
+      $("#attentionList").innerHTML = attention.map((project, index) => `
+        <li><span class="attention-icon ${index === attention.length - 1 ? "muted" : ""}">${index === attention.length - 1 ? "◷" : "!"}</span><div><strong>${escapeText(project.update)}</strong><small>${escapeText(project.name)} · ${escapeText(project.jobNumber)}</small></div><button data-project="${project.id}">Review</button></li>`).join("");
+      document.querySelectorAll("#attentionList [data-project]").forEach(button => button.addEventListener("click", () => showProject(Number(button.dataset.project))));
+    }
+
+    function showProject(id) {
+      const project = projects.find(item => item.id === id);
+      if (!project) return;
+      $("#detailJob").textContent = project.jobNumber;
+      $("#detailTitle").textContent = project.name;
+      const fields = [
+        ["Project manager", project.manager], ["Superintendent", project.superintendent], ["Location", project.location],
+        ["Valuation", money(project.valuation)], ["Progress", project.progress + "%"], ["Status", project.status],
+        ["Current update", project.update], ["Attention", project.attention ? "Required" : "On track"]
+      ];
+      $("#detailGrid").innerHTML = fields.map(([label, value]) => `<div><small>${escapeText(label)}</small><strong>${escapeText(value)}</strong></div>`).join("");
+      openModal("detailModal");
+    }
+
+    function render() { renderMetrics(); renderProjects(); renderAttention(); }
+
+    $("#search").addEventListener("input", renderProjects);
+    $("#statusFilter").addEventListener("change", renderProjects);
+    document.querySelectorAll("[data-group]").forEach(button => button.addEventListener("click", () => {
+      groupMode = button.dataset.group;
+      document.querySelectorAll("[data-group]").forEach(item => item.classList.toggle("active", item === button));
+      renderProjects();
+    }));
+
+    $("#addProject").addEventListener("click", () => openModal("projectModal"));
+    $("#projectForm").addEventListener("submit", event => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      const status = data.get("status");
+      const superintendent = data.get("superintendent");
+      const update = String(data.get("update") || "Project added to RPM");
+      projects.push({
+        id: Date.now(), jobNumber: String(data.get("jobNumber")), name: String(data.get("name")), manager: String(data.get("manager")),
+        superintendent: String(superintendent), valuation: Number(data.get("valuation")) || 0, progress: Number(data.get("progress")) || 0,
+        status: String(status), location: String(data.get("location") || "Not entered"), update,
+        attention: superintendent === "Unassigned" || status === "On Hold" || /pending|required|assign/i.test(update)
+      });
+      event.currentTarget.reset();
+      closeModal("projectModal");
+      render();
+      showToast("Project added to this local dashboard session");
+    });
+
+    document.querySelectorAll("[data-close]").forEach(button => button.addEventListener("click", () => closeModal(button.dataset.close)));
+    document.querySelectorAll(".modal-backdrop, .ai-backdrop").forEach(backdrop => backdrop.addEventListener("mousedown", event => { if (event.target === backdrop) closeModal(backdrop.id); }));
+    document.addEventListener("keydown", event => { if (event.key === "Escape") document.querySelectorAll(".open").forEach(element => element.classList.remove("open")); });
+
+    $("#focusSearch").addEventListener("click", () => { $("#search").focus(); $("#search").scrollIntoView({behavior: "smooth", block: "center"}); });
+    $("#notify").addEventListener("click", () => showToast("3 projects currently need attention"));
+    $("#uploadDemo").addEventListener("click", () => showToast("Spreadsheet upload requires the connected Supabase / n8n implementation"));
+    $("#viewActivity").addEventListener("click", () => showToast("This export shows the three most recent demonstration events"));
+    $("#openWorkspace").addEventListener("click", () => showToast("Project workspaces are available in the full connected application"));
+    document.querySelectorAll("[data-nav]").forEach(button => button.addEventListener("click", () => {
+      if (button.dataset.nav === "Add project") return openModal("projectModal");
+      if (button.dataset.nav === "Company dashboard") return showToast("Company dashboard is already open");
+      showToast(`${button.dataset.nav} is part of the full connected application`);
+    }));
+
+    $("#openAI").addEventListener("click", () => openModal("aiPanel"));
+    $("#aiForm").addEventListener("submit", event => {
+      event.preventDefault();
+      const input = $("#aiQuestion");
+      const question = input.value.trim();
+      if (!question) return;
+      const conversation = $("#conversation");
+      conversation.insertAdjacentHTML("beforeend", `<div class="message user">${escapeText(question)}</div>`);
+      let answer;
+      if (/attention|late|risk|issue/i.test(question)) answer = `${projects.filter(project => project.attention).length} projects need attention. The current flags are missing field assignment, a required flooring selection, and a pending supplement.`;
+      else if (/value|contract|total|money/i.test(question)) answer = `The demonstration portfolio totals ${money(projects.reduce((sum, project) => sum + project.valuation, 0))} across ${projects.length} projects.`;
+      else if (/manager|superintendent|owner/i.test(question)) answer = `The directory can be grouped by project manager or superintendent. Use the toggle above the project table to switch ownership views.`;
+      else answer = "This standalone file contains anonymized demonstration data only. Connect the rebuilt version to Supabase and n8n for live project answers and workflow actions.";
+      setTimeout(() => { conversation.insertAdjacentHTML("beforeend", `<div class="message">${escapeText(answer)}</div>`); conversation.scrollTop = conversation.scrollHeight; }, 250);
+      input.value = "";
+    });
+
+    render();
+  </script>
+</body>
+</html>
