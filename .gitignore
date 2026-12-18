@@ -7,8 +7,3 @@ dist/
 *.log
 .vite/
 .vercel/
-
-# local builds
-node_modules/
-dist/
-.env.local
