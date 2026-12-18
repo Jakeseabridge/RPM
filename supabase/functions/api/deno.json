@@ -1,0 +1,12 @@
+{
+  "imports": {
+    "drizzle-orm": "npm:drizzle-orm@0.45.2",
+    "drizzle-orm/": "npm:/drizzle-orm@0.45.2/",
+    "postgres": "npm:postgres@3.4.5",
+    "pdf-lib": "npm:pdf-lib@1.17.1",
+    "xlsx": "npm:xlsx@0.18.5",
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.112.3",
+    "clsx": "npm:clsx@2.1.1",
+    "tailwind-merge": "npm:tailwind-merge@3.6.0"
+  }
+}
