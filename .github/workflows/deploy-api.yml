@@ -34,4 +34,4 @@ jobs:
           fi
       # --no-verify-jwt: the API checks sign-in itself, so the customer/adjuster
       # portal links (no RPM login) can reach it.
-      - run: supabase functions deploy api --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --use-api
+      - run: supabase functions deploy api --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --use-api --yes
