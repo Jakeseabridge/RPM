@@ -1,0 +1,33 @@
+import { eq } from "drizzle-orm";
+import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { getChatGPTUser } from "../../chatgpt-auth.ts";
+import { getD1, getDb } from "../../../db/index.ts";
+import { users } from "../../../db/schema.ts";
+import { drawRhinoReportLogo, embedRhinoReportLogo } from "../../../lib/pdf-brand.ts";
+import { projectManagerName } from "../../../lib/project-managers.ts";
+
+const ROLES=["Office Admin","Operations Manager","Project Manager"];
+const orange=rgb(246/255,139/255,51/255),dark=rgb(61/255,61/255,63/255),muted=rgb(.46,.46,.48),line=rgb(.9,.89,.88),white=rgb(1,1,1);
+const safe=(value:unknown,max=80)=>String(value??"").replace(/[^\x20-\x7E]/g," ").replace(/\s+/g," ").trim().slice(0,max);
+const money=(value:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(value||0);
+type Row={customer:string;invoiceNumber:string;project:string;projectManagerId:string;invoiceDate:string;dueDate:string;originalAmount:number;balance:number;paidAmount:number;status:string;agingBucket:string;data:Record<string,unknown>};
+
+export async function GET(request:Request){
+ try{
+  const identity=await getChatGPTUser();if(!identity)return Response.json({error:"Sign in required"},{status:401});
+  const db=await getDb(),[profile]=await db.select().from(users).where(eq(users.email,identity.email.toLowerCase())).limit(1);if(!profile||!ROLES.includes(profile.role))return Response.json({error:"Project-manager access is required"},{status:403});
+  const d1=await getD1(),params=new URL(request.url).searchParams,bucket=params.get("bucket")||"All",manager=params.get("manager")||"All",query=(params.get("query")||"").trim().toLowerCase();
+  const result=await d1.prepare(`SELECT customer,invoice_number AS invoiceNumber,project,project_manager_id AS projectManagerId,invoice_date AS invoiceDate,due_date AS dueDate,original_amount AS originalAmount,balance,paid_amount AS paidAmount,status,aging_bucket AS agingBucket,data_json AS dataJson FROM ar_records ORDER BY customer,project,due_date`).all();
+  const rows=(result.results||[]).map(raw=>{const r=raw as Record<string,unknown>;return {customer:String(r.customer||""),invoiceNumber:String(r.invoiceNumber||""),project:String(r.project||""),projectManagerId:String(r.projectManagerId||""),invoiceDate:String(r.invoiceDate||""),dueDate:String(r.dueDate||""),originalAmount:Number(r.originalAmount)||0,balance:Number(r.balance)||0,paidAmount:Number(r.paidAmount)||0,status:String(r.status||""),agingBucket:String(r.agingBucket||""),data:JSON.parse(String(r.dataJson||"{}"))} as Row}).filter(row=>(bucket==="All"||row.agingBucket===bucket)&&(manager==="All"||(manager==="Unassigned"?!row.projectManagerId:row.projectManagerId===manager))&&(!query||[row.customer,row.invoiceNumber,row.project,row.status,row.agingBucket,projectManagerName(row.projectManagerId),...Object.values(row.data).map(String)].some(value=>value.toLowerCase().includes(query))));
+  const groups=new Map<string,{name:string;rows:Row[]}>();for(const row of rows){const name=(row.customer||row.project||"Unassigned customer").trim(),key=name.toLowerCase();if(!groups.has(key))groups.set(key,{name,rows:[]});groups.get(key)!.rows.push(row)}
+  const outstanding=rows.reduce((sum,row)=>sum+row.balance,0),paid=rows.reduce((sum,row)=>sum+row.paidAmount,0),over90=rows.filter(row=>row.agingBucket==="90+ days").reduce((sum,row)=>sum+row.balance,0),pdf=await PDFDocument.create(),regular=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold),logo=await embedRhinoReportLogo(pdf);pdf.setTitle("RPM Accounts Receivable by Customer");let page=pdf.addPage([792,612]),y=0,pageNo=0;
+  const start=()=>{if(pageNo)page=pdf.addPage([792,612]);pageNo++;page.drawRectangle({x:0,y:540,width:792,height:72,color:dark});page.drawRectangle({x:0,y:540,width:9,height:72,color:orange});page.drawText("RHINO RESTORES",{x:28,y:588,size:8,font:bold,color:orange});page.drawText("ACCOUNTS RECEIVABLE BY CUSTOMER",{x:28,y:563,size:18,font:bold,color:white});drawRhinoReportLogo(page,logo);y=516;page.drawText(`OUTSTANDING BALANCE  ${money(outstanding)}`,{x:28,y,size:11,font:bold,color:dark});page.drawText(`PAID  ${money(paid)}`,{x:340,y,size:9,font:bold,color:muted});page.drawText(`90+ DAYS  ${money(over90)}`,{x:555,y,size:9,font:bold,color:orange});y-=29};
+  const room=(height:number)=>{if(y-height<30)start()};start();
+  for(const group of groups.values()){
+   room(70);const total=group.rows.reduce((sum,row)=>sum+row.balance,0),managers=[...new Set(group.rows.map(row=>row.projectManagerId).filter(Boolean))].map(projectManagerName).join(" / ")||"Unassigned";page.drawRectangle({x:28,y:y-23,width:736,height:28,color:rgb(.95,.945,.935)});page.drawText(safe(group.name,54),{x:37,y:y-12,size:10,font:bold,color:dark});page.drawText(safe(managers,35),{x:390,y:y-12,size:7,font:regular,color:muted});page.drawText(money(total),{x:670,y:y-12,size:9,font:bold,color:orange});y-=39;
+   page.drawText("PO NUMBER",{x:37,y,size:6,font:bold,color:muted});page.drawText("DATE",{x:145,y,size:6,font:bold,color:muted});page.drawText("AMOUNT OWED",{x:235,y,size:6,font:bold,color:muted});page.drawText("BILLED",{x:350,y,size:6,font:bold,color:muted});page.drawText("DUE",{x:455,y,size:6,font:bold,color:muted});page.drawText("AGING RANGE",{x:550,y,size:6,font:bold,color:muted});page.drawText("STATUS",{x:675,y,size:6,font:bold,color:muted});y-=14;
+   for(const row of group.rows){room(25);const date=Object.entries(row.data).find(([key])=>key==="date"||key.includes("transaction_date")||key.includes("entry_date"))?.[1]||row.invoiceDate,values=[[row.invoiceNumber||"-",37],[String(date||"-"),145],[money(row.balance),235],[row.invoiceDate||"-",350],[row.dueDate||"-",455],[row.agingBucket,550],[row.status,675]] as const;values.forEach(([value,x],index)=>page.drawText(safe(value,index<4?18:15),{x,y,size:7,font:index===2?bold:regular,color:dark}));page.drawLine({start:{x:28,y:y-8},end:{x:764,y:y-8},thickness:.4,color:line});y-=23}y-=8;
+  }
+  if(!rows.length)page.drawText("No AR records match the selected filters.",{x:28,y:440,size:11,font:regular,color:muted});pdf.getPages().forEach((p,index)=>p.drawText(`Page ${index+1} of ${pdf.getPageCount()}`,{x:690,y:16,size:6.5,font:regular,color:muted}));const bytes=await pdf.save();return new Response(bytes,{headers:{"content-type":"application/pdf","content-disposition":"attachment; filename=\"rpm-accounts-receivable.pdf\"","cache-control":"private, no-store"}});
+ }catch(error){return Response.json({error:error instanceof Error?error.message:"Unable to generate AR PDF"},{status:500})}
+}
